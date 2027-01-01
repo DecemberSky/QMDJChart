@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html><head><base target="_top"><meta charset="UTF-8"><style>
+body{margin:0;padding:12px;background:#f4f5f7;color:#1f2328;font:14px system-ui,sans-serif}
+main{max-width:900px;margin:auto}label{display:inline-block;margin:0 8px 8px 0;font-size:12px}
+select,input,button{display:block;padding:8px;font:inherit;max-width:100%}
+.row{display:flex;flex-wrap:wrap;align-items:end}
+.pillars{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:4px 0 12px;text-align:center}
+.pillars>div,.pal{background:#fff;border:1px solid #ccc;padding:6px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.pal{border-top-width:8px;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+:root{color-scheme:only light}
+.pal.hit{outline:4px solid #e6007a}
+.Wood{color:#1b6e30}.Fire{color:#b3261e}.Earth{color:#7a4f01}.Metal{color:#55606e}.Water{color:#0b57a4}
+.pal.Wood{border-top-color:#1b6e30}.pal.Fire{border-top-color:#b3261e}.pal.Earth{border-top-color:#7a4f01}
+.pal.Metal{border-top-color:#55606e}.pal.Water{border-top-color:#0b57a4}
+small{font-size:10px}
+#grid{grid-auto-rows:1fr}.wrap{position:relative;padding:9px}
+.wrap svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.wrap path{fill:none;stroke-width:5;vector-effect:non-scaling-stroke}
+path.in{stroke:#0f766e}path.out{stroke:#c2410c;stroke-dasharray:10 5}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.charts .pillars{grid-template-columns:repeat(4,minmax(0,1fr));overflow-wrap:anywhere}
+.charts .pillars>div{padding:4px 1px}
+img{width:40px;height:40px;object-fit:contain;display:block}
+.scroll{overflow-x:auto}table{border-collapse:collapse;background:#fff;width:100%;font-size:12px}td,th{border:1px solid #ccc;padding:5px;text-align:left}.now td{font-weight:700;background:#e0e7ff}
+</style></head><body><main>
+<h2 id="title">QMDJ Chart</h2>
+<div class="row">
+<label>Client<select id="client"><option value="">Loading</option></select></label>
+<label>Person (optional)<select id="person"><option value="">None</option></select></label>
+</div><div class="row">
+<label>Date<input type="date" id="date"></label>
+<label>Hour<input type="number" id="hour" min="0" max="23" value="12"></label>
+<label>Minute<input type="number" id="minute" min="0" max="59" value="30"></label>
+<label>Location (press Enter to search)<input id="place" value="Bangkok, Thailand"></label>
+<button id="go">Generate</button>
+</div>
+<p id="msg" aria-live="polite"></p>
+<section id="out" hidden>
+<div id="info"></div><p id="gualine"></p>
+<div class="charts"><section id="natal"></section><section><strong>QMDJ time chart</strong><div class="pillars" id="now"></div></section></div>
+<div class="row"><button id="prev">&#9664; Previous 2 hours</button><button id="next">Next 2 hours &#9654;</button></div>
+<p><small>** Fu Yin, ! Fan Yin. South is at the top. The Bird star travels with the star it is listed beside.</small></p>
+<p><small id="legend"></small></p>
+<div class="wrap"><svg viewBox="0 0 300 300" preserveAspectRatio="none" aria-hidden="true"><path d="M200 299H1V1H100"/><path d="M100 1H299V299H200"/></svg><div class="grid" id="grid"></div></div>
+<div class="row" style="margin-top:12px"><label style="flex:1">Question<input id="question" style="width:100%"></label><button id="save">Save inquiry</button></div>
+<div class="row"><label>Ke palace<select id="kepal"></select></label><button id="kebtn">Show Ke table</button></div>
+<div class="scroll" id="ke"></div>
+</section>
+</main><script>
+const API_URL='https://script.google.com/macros/s/AKfycbxQbA25HgLc6LVigk88DVecJ9XTMSAM0Lao9pBNY2CHL3M-ZTV_tTBUYOAIlxm1_md-VQ/exec';
+async function call(fn,args){
+  const pin=sessionStorage.getItem('qpin')||prompt('Enter PIN')||'';
+  const res=await fetch(API_URL,{method:'POST',body:JSON.stringify({pin:pin,fn:fn,args:args})});
+  const out=await res.json();
+  if(!out.ok){if(out.error==='Wrong PIN')sessionStorage.removeItem('qpin');throw new Error(out.error)}
+  sessionStorage.setItem('qpin',pin);return out.data;
+}
+// Stands in for google.script.run, so the screen code stays the same.
+const runner=(ok,bad)=>new Proxy({},{get:(_,name)=>
+  name==='withSuccessHandler'?f=>runner(f,bad):name==='withFailureHandler'?f=>runner(ok,f):
+  (...args)=>{call(name,args).then(ok,bad)}});
+window.google={script:{get run(){return runner()}}};
+function start(saved){
+
+const $=id=>document.getElementById(id);
+const imgs={};let gua=null,keOn=false,keRows=[];
+const hexImg=(no,label)=>{const i=el('img');i.dataset.no=no;i.alt=label;if(imgs[no])i.src=imgs[no];return i};
+function fill(){
+  const nodes=[...document.querySelectorAll('img[data-no]')];
+  const need=[...new Set(nodes.filter(i=>!imgs[i.dataset.no]).map(i=>i.dataset.no))];
+  nodes.forEach(i=>{i.hidden=!imgs[i.dataset.no];if(!i.hidden)i.src=imgs[i.dataset.no]});
+  if(need.length)run(r=>{if(!Object.keys(r).length)return;Object.assign(imgs,r);fill()}).getHexImages(need);
+}
+const query=()=>({date:$('date').value,hour:+$('hour').value,minute:+$('minute').value,lat:loc?loc.lat:0,lng:loc?loc.lng:0,solar:solar});
+[['N',1],['NE',8],['E',3],['SE',4],['S',9],['SW',2],['W',7],['NW',6]].forEach((p,i)=>$('kepal').add(new Option(p[0]+' (palace '+p[1]+')',i)));
+function keTable(){
+  const i=+$('kepal').value,t=el('table'),deg=k=>((i*45-22.5+k*5.625+360)%360).toFixed(3)+'°';
+  const row=(cells,tag)=>{const tr=el('tr');cells.forEach(c=>tr.append(el(tag,c)));t.append(tr);return tr};
+  row(['Time (solar)','Pillar','Hexagram','Gua Qi','Gua Yun','Personal match','Degree range'],'th');
+  keRows.forEach((r,k)=>{const tr=row([r.time+(r.current?' ◀':''),r.pillar,r.hex,r.qi,r.yun,r.match,deg(k)+' to '+deg(k+1)],'td');
+    tr.children[3].className=r.el;if(r.current)tr.className='now'});
+  $('ke').replaceChildren(t);
+}
+function loadKe(){if(!loc&&!solar)return say('Press Enter in the location box first.');const n=seq;$('ke').textContent='Loading';
+  run(r=>{if(n!==seq||!keOn)return;keRows=r;keTable()}).getKe(query(),gua)}
+$('kepal').onchange=()=>{if(keOn&&keRows.length)keTable()};
+$('kebtn').onclick=()=>{keOn=!keOn;$('kebtn').textContent=keOn?'Hide Ke table':'Show Ke table';
+  if(keOn)loadKe();else $('ke').replaceChildren()};
+const names={};
+const heading=()=>{const n=names[$('client').value];$('title').textContent=document.title=n?'QMDJ '+n:'QMDJ Chart'};
+let solar=null,loc={lat:13.7563,lng:100.5018,name:'Bangkok, Thailand'},shown=false,seq=0;
+const say=t=>$('msg').textContent=t;
+const run=(ok)=>google.script.run.withSuccessHandler(ok).withFailureHandler(e=>say(e.message));
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+const options=(sel,list,first)=>{sel.replaceChildren(new Option(first,''),...list.map(x=>new Option(x[1],x[0])))};
+
+function pillars(box,list){
+  box.replaceChildren(...list.map(p=>{const d=el('div');d.append(el('small',p.label));
+    if(p.unknown)d.append(el('div','Unknown'));
+    else [[p.stem,p.stemEl],[p.branch,p.branchEl]].forEach(x=>d.append(el('div',x[0],x[1])));
+    return d}));
+}
+run(list=>{options($('client'),list.map(c=>[c.id,c.label]),'Select a client');list.forEach(c=>names[c.id]=c.name);
+  if(!saved)return;$('client').value=saved.clientId;heading();const id=$('client').value;
+  if(id)run(p=>{options($('person'),p.map(x=>[x.id,x.name]),'None');$('person').value=saved.personId;natal()}).getPeople(id)}).getClients();
+$('client').onchange=()=>{heading();const id=$('client').value;options($('person'),[],'None');gua=null;natal();if(keOn&&shown)loadKe();
+  if(id)run(list=>{if($('client').value===id)options($('person'),list.map(p=>[p.id,p.name+(p.relation?' ('+p.relation+')':'')]),'None')}).getPeople(id)};
+$('person').onchange=()=>{gua=null;if(keOn&&shown)loadKe();natal()};
+const TRIGRAM={1:'Kan',2:'Kun',3:'Zhen',4:'Xun',6:'Qian',7:'Dui',8:'Gen',9:'Li'};
+const guaText=t=>$('gualine').textContent='Personal Gua: '+t;
+function natal(){
+  const c=$('client').value,p=$('person').value;
+  if(!p){guaText('select a person');return $('natal').replaceChildren(el('div','Natal chart: select a person.'))}
+  $('natal').replaceChildren(el('div','Loading natal chart'));guaText('loading');
+  google.script.run.withFailureHandler(e=>{if($('person').value!==p)return;
+    $('natal').replaceChildren(el('div','Natal chart not created: '+e.message));guaText('not available')})
+  .withSuccessHandler(r=>{if($('person').value!==p)return;
+    guaText(r.gua?r.gua+' ('+TRIGRAM[r.gua]+')':'needs Gender in People');
+    const box=el('div',undefined,'pillars');pillars(box,r.pillars);
+    $('natal').replaceChildren(el('strong','Natal chart: '+r.name),box,el('div','Personal hexagram: '+r.hex),el('div',r.note),hexImg(r.hexNo,r.hex));fill();
+    gua=r.gua;if(keOn)loadKe()}).getNatal(c,p);
+}
+function draw(){
+  if(!$('date').value)return say('Choose a date.');
+  if(!loc&&!solar)return say('Press Enter in the location box first.');
+  const n=++seq;say('Calculating');$('out').hidden=true;
+  run(r=>{if(n!==seq)return;say('');$('out').hidden=false;$('info').replaceChildren(...r.info.map(t=>el('div',t)));pillars($('now'),r.pillars);
+    $('grid').replaceChildren(...r.palaces.map(p=>{const d=el('div',undefined,'pal '+p.el+(p.hit?' hit':''));
+      d.append(el('strong',p.title));if(p.group)d.append(el('div',p.group+' palace'));
+      p.items.forEach(i=>{const line=el('div',i.text,i.el);line.title=i.el;d.append(line)});
+      (p.hex||[]).forEach(h=>d.append(el('div',h.kind+': '+h.label),hexImg(h.no,h.label)));
+      p.marks.forEach(m=>d.append(el('div',m)));return d}));
+    const lines=document.querySelectorAll('.wrap path'),yang=r.dun==='yang';
+    lines[0].setAttribute('class',yang?'in':'out');lines[1].setAttribute('class',yang?'out':'in');
+    $('legend').textContent='Solid green edge: inner palaces. Dashed orange edge: outer palaces.';
+    fill();if(keOn)loadKe();
+    $('prev').disabled=+$('hour').value<2;$('next').disabled=+$('hour').value>21;
+  }).getChartData(query());
+}
+$('go').onclick=()=>{shown=true;natal();draw()};
+['date','hour','minute'].forEach(id=>$(id).onchange=()=>{solar=null;if(shown)draw()});
+$('prev').onclick=()=>{solar=null;$('hour').value=+$('hour').value-2;draw()};
+$('next').onclick=()=>{solar=null;$('hour').value=+$('hour').value+2;draw()};
+$('place').oninput=()=>{loc=null;solar=null};
+$('place').onkeydown=async e=>{if(e.key!=='Enter')return;say('Searching');
+  try{const r=await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent($('place').value))).json();
+    if(!r.length)return say('Place not found. Try city, country.');
+    loc={lat:+r[0].lat,lng:+r[0].lon,name:r[0].display_name};$('place').value=loc.name;say('');if(shown)draw();
+  }catch(x){say('Search failed. Try again.')}};
+$('save').onclick=()=>{
+  if(!$('client').value||!loc||!$('date').value)return say('Choose a client, date and location.');
+  run(r=>say('Saved '+r.qmdjId)).saveInquiry({clientId:$('client').value,personId:$('person').value,date:$('date').value.split('-').reverse().join('/'),
+    hour:+$('hour').value,minute:+$('minute').value,place:loc.name,lat:loc.lat,lng:loc.lng,question:$('question').value});
+};
+if(saved){['date','hour','minute','question'].forEach(k=>$(k).value=saved[k]);
+  loc=saved.loc;$('place').value=loc?loc.name:'';solar=saved.solar;shown=true;draw()}
+}
+const id=new URLSearchParams(location.search).get('qmdjID');
+(id?call('getSaved',[id]):Promise.resolve(null)).then(start)
+  .catch(e=>{document.getElementById('msg').textContent=e.message+'. Reload to try again.'});
+</script></body></html>
